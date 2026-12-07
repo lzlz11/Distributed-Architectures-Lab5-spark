@@ -12,6 +12,8 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.TreeMap;
 
 /**
  * Validating the results (section "Validating your results" of the subject).
@@ -23,6 +25,7 @@ import java.util.Locale;
  *   <li>V4 hemisphere: Australia must be warmest in Dec-Feb</li>
  *   <li>V5 known stations: annual mean of Lisbon and Oslo vs public climate normals</li>
  *   <li>V6 country mapping: 5 stations to check by hand (unmapped codes are in unmapped_codes.csv)</li>
+ *   <li>V7 country codes that change between years (FIPS in 2022-2023, some ISO codes in 2024)</li>
  * </ol>
  */
 final class Validation {
@@ -30,8 +33,13 @@ final class Validation {
     private Validation() {
     }
 
+    /**
+     * @param references  reference of each station (Task 2), or null with the option --raw-codes
+     * @param codeChanges number of lines of country_code_changes.csv
+     */
     static void run(JavaSparkContext sc, JavaRDD<WeatherDay> allDays, JavaRDD<WeatherDay> days,
-                    Task4SaveResults out) throws IOException {
+                    Task4SaveResults out, Map<String, Task2Enrich.StationReference> references,
+                    int codeChanges) throws IOException {
         List<String> report = new ArrayList<>();
 
         // ===================== V1 Plausible ranges =====================
@@ -128,6 +136,32 @@ final class Validation {
                 .distinct()   // SHUFFLE -> one line per station
                 .takeSample(false, 5, 42L)
                 .forEach(report::add);
+
+        // ===================== V7 Country codes that change between years =====================
+        // No Spark job here: the station references were already collected on the driver in Task 2.
+        report.add("");
+        if (references == null) {
+            report.add("V7 option --raw-codes: each record uses the code written in its own NAME, "
+                    + "codes that change between years are NOT corrected");
+        } else {
+            report.add("V7 country codes: the reference code of a station is the code of its earliest record");
+            report.add("  stations in the input: " + references.size());
+            report.add("  station/code pairs that differ from the reference code: " + codeChanges
+                    + " (see country_code_changes.csv)");
+            int lastYear = firstLast.stream().mapToInt(Tuple2::_1).max().orElse(0);
+            if (firstLast.size() > 1) {
+                // A station first seen in the last year has no earlier record to compare with:
+                // its code may be FIPS or ISO, we cannot know. They are counted here, per code.
+                Map<String, Integer> newStations = new TreeMap<>();
+                for (Task2Enrich.StationReference r : references.values()) {
+                    if (r.date().getYear() == lastYear) {
+                        newStations.merge(r.code() == null ? Task2Enrich.NO_CODE : r.code(), 1, Integer::sum);
+                    }
+                }
+                report.add("  stations first seen in " + lastYear + " (code not checkable against earlier years): "
+                        + newStations.values().stream().mapToInt(Integer::intValue).sum() + " " + newStations);
+            }
+        }
 
         out.writeText("validation.txt", report);
     }

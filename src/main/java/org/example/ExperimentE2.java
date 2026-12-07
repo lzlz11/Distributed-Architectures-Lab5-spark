@@ -34,14 +34,15 @@ public final class ExperimentE2 {
 
             // Same input for every variant: the cleaned observations, cached once.
             Task1LoadAndClean.Counters counters = new Task1LoadAndClean.Counters(sc);
-            JavaRDD<Observation> observations = Task1LoadAndClean.loadAndClean(sc, args[0], counters)
+            JavaRDD<Observation> observations = Task1LoadAndClean
+                    .loadAndClean(sc, args[0], counters, Task1LoadAndClean.DEFAULT_PARTITIONS)
                     .persist(StorageLevel.MEMORY_AND_DISK());
             sc.setJobDescription("E2.0 load and cache the observations");
             System.out.println("observations: " + observations.count());
 
             // ===================== E2.1 groupByKey vs reduceByKey =====================
             Broadcast<Map<String, String>> countries = sc.broadcast(countryMap);
-            JavaPairRDD<CountryYear, Double> temperatures = Task2Enrich.enrich(observations, countries)
+            JavaPairRDD<CountryYear, Double> temperatures = Task2Enrich.enrichWithRecordCodes(observations, countries)
                     .filter(d -> d.countryName() != null && d.tempC() != null)
                     .mapToPair(d -> new Tuple2<>(new CountryYear(d.countryName(), d.year()), d.tempC()));
 
@@ -73,7 +74,7 @@ public final class ExperimentE2 {
             // ===================== E2.2 broadcast vs RDD join =====================
             sc.setJobDescription("E2.2a lookup with a broadcast map (no shuffle)");
             t = System.nanoTime();
-            long withBroadcast = Task2Enrich.enrich(observations, countries)
+            long withBroadcast = Task2Enrich.enrichWithRecordCodes(observations, countries)
                     .filter(d -> d.countryName() != null)
                     .count();
             double broadcastSeconds = seconds(t);
@@ -87,7 +88,8 @@ public final class ExperimentE2 {
                     .filter(o -> o.fipsCode() != null)
                     .mapToPair(o -> new Tuple2<>(o.fipsCode(), o))
                     .join(countryRdd)   // SHUFFLE: every observation is moved to the partition of its code
-                    .map(e -> Task2Enrich.toWeatherDay(e._2()._1(), e._2()._2()))
+                    .map(e -> Task2Enrich.toWeatherDay(e._2()._1(), e._2()._1().stationName(),
+                            e._2()._1().fipsCode(), e._2()._2()))
                     .count();
             double joinSeconds = seconds(t);
 

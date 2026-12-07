@@ -30,6 +30,9 @@ final class Task3ATemperature {
     static final int MIN_DAYS_PER_MONTH = 20;        // a station-month is shown only with >= 20 valid days
     static final int MIN_DAYS_PER_YEAR = 300;        // a station-year is valid only with >= 300 valid days
     static final int MIN_STATIONS_PER_COUNTRY = 3;   // a country is ranked only with >= 3 consistent stations
+    // a country-month / country-year is shown only with at least this many station-days (all its stations pooled)
+    static final int MIN_STATION_DAYS_PER_COUNTRY_MONTH = 20;
+    static final int MIN_STATION_DAYS_PER_COUNTRY_YEAR = 300;
     static final int TOP_N = 10;
 
     // ---- RDD keys and values ----
@@ -84,8 +87,10 @@ final class Task3ATemperature {
         sc.setJobDescription("3A.1 monthly average temperature per country");
         out.writeCsv("temp_monthly_country",
                 "country_name,year,month,avg_temp_c,n_station_days",
-                countryMonthly.map(e -> csv(e._1().country(), e._1().year(),
-                        String.format("%02d", e._1().month()), round(e._2().mean(), 2), e._2().count())));
+                countryMonthly
+                        .filter(e -> e._2().count() >= MIN_STATION_DAYS_PER_COUNTRY_MONTH)
+                        .map(e -> csv(e._1().country(), e._1().year(),
+                                String.format("%02d", e._1().month()), round(e._2().mean(), 2), e._2().count())));
 
         JavaPairRDD<StationYear, SumCount> stationYearly = yearlyPerStation(stationMonthly);
         sc.setJobDescription("3A.1 yearly average temperature per station");
@@ -100,8 +105,10 @@ final class Task3ATemperature {
         sc.setJobDescription("3A.1 yearly average temperature per country");
         out.writeCsv("temp_yearly_country",
                 "country_name,year,avg_temp_c,n_station_days",
-                countryYearly.map(e -> csv(e._1().country(), e._1().year(),
-                        round(e._2().mean(), 2), e._2().count())));
+                countryYearly
+                        .filter(e -> e._2().count() >= MIN_STATION_DAYS_PER_COUNTRY_YEAR)
+                        .map(e -> csv(e._1().country(), e._1().year(),
+                                round(e._2().mean(), 2), e._2().count())));
 
         // ===================== consistent set of stations =====================
         // A trend or a "warmest year" is only meaningful when every year uses the same stations:

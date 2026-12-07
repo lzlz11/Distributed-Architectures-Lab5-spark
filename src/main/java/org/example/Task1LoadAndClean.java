@@ -12,16 +12,18 @@ import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.regex.Pattern;
 
 /**
  * Task 1 - Load and clean.
  *
  * <pre>
- *   textFile (one element per CSV line)
+ *   textFile (one element per CSV line, one partition per station file)
+ *     -> coalesce(48)         thousands of small partitions -> 48 partitions (narrow, no shuffle)
  *     -> map(parseLine)       one line -> one Observation, or null if the line is removed
  *     -> filter(not null)
  * </pre>
- * Everything here is narrow (no shuffle): Task 1 runs inside the first stage of every job.
+ * Everything here is narrow (no shuffle): Task 1 runs inside the first stage of the job.
  *
  * Rules:
  * - header lines and malformed lines are removed;
@@ -54,6 +56,21 @@ final class Task1LoadAndClean {
     // ---- unit conversions ----
     static final double MM_PER_INCH = 25.4;
     static final double KMH_PER_KNOT = 1.852;
+
+    /**
+     * Number of partitions after loading. GSOD has one small file (~75 KB) per station and per year:
+     * 12 000 files for one year, 37 000 for three years, and textFile makes one partition per file.
+     * Without coalesce every stage would have 37 000 tiny tasks, and every shuffle would also have
+     * 37 000 reduce partitions (a shuffle keeps the number of partitions of its parent by default).
+     * Each map task then writes one index entry per reduce partition: 37 000 x 37 000 x 8 bytes =
+     * about 11 GB of shuffle index files PER SHUFFLE, and the time is spent scheduling tasks.
+     * 48 = 4 x 12 cores: enough tasks to keep every core busy, few enough to stay cheap.
+     */
+    static final int DEFAULT_PARTITIONS = 48;
+
+    // compiled once (String.matches would compile the pattern again for each of the 12 million lines)
+    private static final Pattern TWO_LETTER_CODE = Pattern.compile("[A-Z]{2}");
+    private static final Pattern SIX_FLAGS = Pattern.compile("[01]{6}");
 
     // ---- plausible range of a daily temperature in C; values outside are treated as invalid ----
     static final double MIN_PLAUSIBLE_TEMP_C = -90.0;
@@ -119,11 +136,23 @@ final class Task1LoadAndClean {
     private Task1LoadAndClean() {
     }
 
-    /** Reads every CSV file matched by inputPath and returns the cleaned observations (lazy: nothing runs yet). */
-    static JavaRDD<Observation> loadAndClean(JavaSparkContext sc, String inputPath, Counters counters) {
-        return sc.textFile(inputPath)                    // one partition per small station file
-                .map(line -> parseLine(line, counters))  // narrow
-                .filter(Objects::nonNull);               // narrow
+    /**
+     * Reads every CSV file matched by inputPath and returns the cleaned observations (lazy: nothing runs yet).
+     *
+     * @param partitions number of partitions after loading; 0 keeps one partition per file
+     *                   (the "small files" case measured in the distributed study, E1)
+     */
+    static JavaRDD<Observation> loadAndClean(JavaSparkContext sc, String inputPath, Counters counters,
+                                             int partitions) {
+        JavaRDD<String> lines = sc.textFile(inputPath);      // one partition per small station file
+        if (partitions > 0) {
+            // coalesce is NARROW: each new partition simply reads several files one after the other.
+            // No shuffle, no new stage: it only changes how many tasks the first stage has.
+            lines = lines.coalesce(partitions);
+        }
+        return lines
+                .map(line -> parseLine(line, counters))      // narrow
+                .filter(Objects::nonNull);                   // narrow
     }
 
     /** Parses one CSV line. Returns null when the whole line must be removed. */
@@ -163,7 +192,7 @@ final class Task1LoadAndClean {
         int lastSpace = name.lastIndexOf(' ');
         String fipsCode = lastSpace < 0 ? null : name.substring(lastSpace + 1);
         String stationName = name;
-        if (fipsCode != null && fipsCode.matches("[A-Z]{2}")) {
+        if (fipsCode != null && TWO_LETTER_CODE.matcher(fipsCode).matches()) {
             stationName = name.substring(0, lastSpace).trim();
             if (stationName.endsWith(",")) {
                 stationName = stationName.substring(0, stationName.length() - 1).trim();
@@ -173,11 +202,13 @@ final class Task1LoadAndClean {
             c.missingCountryCode.add(1);
         }
 
-        // 5. each field: missing code first, then unit conversion
+        // 5. each field: missing code first, then unit conversion.
+        //    intern(): the ~365 records of a station share ONE String for its id, name and code
+        //    instead of 365 copies, which makes the cached RDD much smaller.
         return new Observation(
-                f[STATION].trim(),
-                stationName,
-                fipsCode,
+                f[STATION].trim().intern(),
+                stationName.intern(),
+                fipsCode == null ? null : fipsCode.intern(),
                 date,
                 latitude(f[LATITUDE], c),
                 celsius(f[TEMP], c.missingTemp, c),
@@ -236,11 +267,11 @@ final class Task1LoadAndClean {
     /** FRSHTT stays a string: as an integer "001000" would lose its leading zeros. */
     private static String frshtt(String raw, Counters c) {
         String value = raw.trim();
-        if (!value.matches("[01]{6}")) {
+        if (!SIX_FLAGS.matcher(value).matches()) {
             c.badFrshtt.add(1);
             return null;
         }
-        return value;
+        return value.intern();   // only 64 possible values
     }
 
     private static Double number(String raw) {
