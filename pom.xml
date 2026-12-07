@@ -10,6 +10,7 @@
 
     <properties>
         <maven.compiler.release>17</maven.compiler.release>
+        <spark.version>4.3.0</spark.version>   <!-- must match the installed Spark version -->
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     </properties>
     <dependencies>
@@ -20,8 +21,8 @@
         </dependency>
         <dependency>
             <groupId>org.apache.spark</groupId>
-            <artifactId>spark-core_2.12</artifactId>
-            <version>3.4.0</version>
+            <artifactId>spark-core_2.13</artifactId>   <!-- Scala suffix must match the Spark build: Spark 4 = Scala 2.13 -->
+            <version>${spark.version}</version>
         </dependency>
         <dependency>
             <groupId>commons-lang</groupId>

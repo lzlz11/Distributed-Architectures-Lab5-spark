@@ -18,7 +18,8 @@ done
 
 ## Build and run
 
-JDK 17, Maven, Spark 3.4.x (`spark-submit` on the PATH).
+JDK 17, Maven, Spark 4.3.0 built for Scala 2.13 (`spark-submit` on the PATH). The Spark version of `pom.xml`
+(`spark.version`, artifact `spark-core_2.13`) must match the installed Spark: check with `spark-submit --version`.
 
 ```bash
 mvn clean package -DskipTests
