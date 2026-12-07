@@ -33,8 +33,58 @@ spark-submit --master 'local[*]' --driver-memory 8g --class org.example.Main $JA
   'data/202[234]/*.csv' data/country-list.txt output --wait
 ```
 
-Arguments: `<input csv> <country-list.txt> [output dir] [--no-cache] [--wait]`.
+Arguments: `<input csv> <country-list.txt> [output dir] [options]`.
+
+| Option | Effect |
+|---|---|
+| `--partitions=N` | number of partitions after loading (default 48). `--partitions=0` keeps one partition per file |
+| `--no-cache` | do not persist the cleaned RDD (cache comparison) |
+| `--raw-codes` | use the country code written in each record, without the station reference (see "Country codes") |
+| `--wait` | keep the application and the Spark UI open at the end |
+
 In IntelliJ, run `org.example.Main` with the VM option `-Dspark.master=local[*]`.
+
+## Partitions: why `coalesce(48)` after loading
+
+GSOD is made of small files: one CSV of about 75 KB per station and per year, 12 319 files for 2022 and
+36 789 for 2022–2024. `textFile` creates one partition per file, and a shuffle keeps the number of
+partitions of its parent by default. Without `coalesce`:
+
+| | 1 year | 3 years |
+|---|---|---|
+| partitions = tasks per stage | 12 319 | 36 789 |
+| shuffle index files, per shuffle (map tasks × reduce partitions × 8 bytes) | about 1.2 GB | about 10.8 GB |
+| time per job (measured, 12 cores) | about 25 s | 7 to 12 min |
+
+The cost grows with the square of the number of files, and the time is spent scheduling tiny tasks,
+not computing. `Task1LoadAndClean` therefore calls `coalesce(48)` right after `textFile`: it is a narrow
+transformation (no shuffle), each task reads several files one after the other, and every later stage has
+48 tasks. `--partitions=0` disables it; `scripts/run_e1.sh` uses it once, on one year, to measure the difference.
+
+## Country codes: FIPS, but some ISO codes in 2024
+
+NAME "normally" ends with a FIPS code. In the 2024 files, about 250 stations were renamed with ISO codes,
+and the same two letters can mean another country in `country-list.txt` (FIPS):
+
+| Station | 2022–2023 | 2024 | 2024 code read as FIPS |
+|---|---|---|---|
+| Concordia and 13 other Antarctic stations | `AY` Antarctica | `AQ` | American Samoa |
+| 139 Swiss stations | `SZ` Switzerland | `CH` | China |
+| 6 Chinese stations | `CH` China | `CN` | Comoros |
+| Turkey, Japan, Russia… | `TU`, `JA`, `RS` | `TR`, `JP`, `RU` | unmapped |
+
+A translation table ISO → FIPS cannot repair this: in 2024 `CH` is written on Chinese stations (FIPS) and
+on Swiss stations (ISO). `Task2Enrich` uses the history of each station instead:
+
+1. `stationReferences`: for each station, the code and name of its earliest record (`reduceByKey`, about
+   12 000 entries, collected and broadcast).
+2. `enrich`: every record of the station gets the country of that reference code. The code written in the
+   record is kept in `rawCountryCode`.
+3. `country_code_changes.csv` lists the stations whose code differs from their reference code, and
+   `validation.txt` (V7) counts the stations first seen in the last year, whose code cannot be checked.
+
+The raw CSV files are never modified. `--raw-codes` disables the correction, to show its effect:
+without the correction, American Samoa is below 0 °C in 2024.
 
 ## Code: one class per task, in the order of the subject
 
@@ -42,15 +92,15 @@ In IntelliJ, run `org.example.Main` with the VM option `-Dspark.master=local[*]`
 
 | Step | Class | What it does |
 |---|---|---|
-| Task 1 | `Task1LoadAndClean` | quote-aware CSV parsing (OpenCSV), header / malformed lines removed, missing codes per field, F→C, inch→mm, knot→km/h, accumulators per reason |
-| Task 2 | `Task2Enrich` | year, month, season (swapped for latitude < 0), FRSHTT → 6 flags, FIPS code → country name with a broadcast map, list of unmapped codes |
-| (cache) | `Main` | the enriched RDD is persisted with `MEMORY_AND_DISK` and reused by every analysis |
+| Task 1 | `Task1LoadAndClean` | `textFile` + `coalesce(48)`, quote-aware CSV parsing (OpenCSV), header / malformed lines removed, missing codes per field, F→C, inch→mm, knot→km/h, accumulators per reason |
+| (cache) | `Main` | the cleaned RDD is persisted with `MEMORY_AND_DISK` and reused by every job; Task 2 is a cheap narrow map on top of it |
+| Task 2 | `Task2Enrich` | reference country code of each station, year, month, season (swapped for latitude < 0), FRSHTT → 6 flags, FIPS code → country name with a broadcast map, list of unmapped codes |
 | Task 3.A | `Task3ATemperature` | monthly / yearly averages per station and country, trend, top 10 warming / cooling, warmest year, top 10 daily maximum |
 | Task 3.B | `Task3BPrecipitation` | seasonal average daily precipitation per country, wettest country |
 | Task 3.C | `Task3CExtremes` | extreme-event days per country and year, highest gust |
 | Task 4 | `Task4SaveResults` | writes every result as one CSV with header and units, and `summary.txt` |
 | Validation | `Validation` | ranges, min ≤ avg ≤ max, coverage, hemisphere, Lisbon / Oslo, mapping spot-check |
-| E1 | `ExperimentE1`, `scripts/run_e1.sh` | scalability runs (local[1]/[2]/[4], then 1/2/3 years) |
+| E1 | `ExperimentE1`, `scripts/run_e1.sh` | scalability runs (local[1]/[2]/[4], then 1/2/3 years), plus one run with one partition per file |
 | E2 | `ExperimentE2` | groupByKey vs reduceByKey, broadcast vs RDD join |
 
 Data types: `Observation` (after Task 1), `WeatherDay` (after Task 2), `SumCount` (sum, count) for every average,
@@ -62,6 +112,7 @@ and every job has a `setJobDescription` so it can be found in the Spark UI.
 | File | Columns |
 |---|---|
 | `cleaning_report.csv` | reason, count (accumulators of Task 1) |
+| `country_code_changes.csv` | station_id, station_name, reference_code, reference_country, other_code, other_code_in_country_list, first_date, n_records |
 | `unmapped_codes.csv` | fips_code, n_records |
 | `temp_monthly.csv` | country_name, station_id, station_name, year, month, avg_temp_c, n_days |
 | `temp_monthly_country.csv` | country_name, year, month, avg_temp_c, n_station_days |
@@ -83,8 +134,13 @@ Cleaning (Task 1)
 - The missing code is checked before the conversion. A converted temperature outside [-90, 60] °C is treated as invalid.
 - Country code = last word of NAME (`"LISBOA GEOFISICA, PO"` → PO, `"..., AL US"` → US). Codes are FIPS, not ISO.
 
+Country (Task 2)
+- The country of a station is the country of its reference code: the code of its earliest record.
+  The station name is taken from the same record, so a station has one name in every year.
+
 Temperature (Task 3.A)
 - A station-month is shown with ≥ 20 valid days; a station-year is valid with ≥ 300 valid days.
+- A country-month is shown with ≥ 20 station-days, a country-year with ≥ 300 station-days.
 - Country averages pool the station-days: sum / count over all stations, not an average of station averages.
 - Trend: least-squares slope of the yearly means (°C per year). With three years it is a tendency, not a climate trend.
 - Trend and warmest year use a consistent set: the stations valid (≥ 300 days) in every year of the input.
