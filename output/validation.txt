@@ -1,0 +1,41 @@
+V1 ranges of converted fields (sentinels must not appear; temp in [-90, 57] C expected)
+  temp_c     n=11964865  min=-81.28  max=43.33  mean=13.50
+  temp_max_c n=11956816  min=-80.61  max=56.00  mean=18.89
+  temp_min_c n=11955391  min=-82.00  max=42.00  mean=8.40
+  precip_mm  n=7132944  min=0.00  max=503.68  mean=2.84
+  gust_kmh   n=3196087  min=17.96  max=198.53  mean=41.86
+  daily precipitation > 500 mm (to investigate): 1
+  gust > 150 kn = 277.8 km/h (to investigate): 0
+
+V2 days with TEMP, MAX and MIN: 11950987, violating min <= avg <= max: 0 (0.000 %)
+
+V3 coverage per year: first date, last date, station-years, station-years with >= 300 valid TEMP days
+  2022: 2022-01-01 .. 2022-12-31 (complete), station-years 12266, valid 10177
+  2023: 2023-01-01 .. 2023-12-31 (complete), station-years 12256, valid 10239
+  2024: 2024-01-01 .. 2024-12-31 (complete), station-years 12108, valid 10323
+
+V4 hemisphere check (calendar months, all stations of the country):
+  AUSTRALIA: Dec-Feb 23.19 C, Jun-Aug 13.66 C -> warmest in Dec-Feb
+  NORWAY: Dec-Feb -1.97 C, Jun-Aug 13.43 C -> warmest in Jun-Aug
+
+V5 known stations, annual mean (normals 1991-2020: Lisbon about 17-18 C, Oslo about 6-7 C):
+  LISBOA                         2022  17.31 C  (n_days=365)
+  LISBOA                         2023  17.42 C  (n_days=364)
+  LISBOA                         2024  17.29 C  (n_days=355)
+  LISBOA GAGO COUTINHO           2022  13.36 C  (n_days=131)
+  LISBOA GEOF                    2022  18.38 C  (n_days=318)
+  OSLO BLINDERN                  2022  3.15 C  (n_days=200)
+  OSLO BLINDERN                  2023  6.97 C  (n_days=362)
+  OSLO BLINDERN                  2024  7.71 C  (n_days=355)
+
+V6 five stations: code -> country to check by hand (FIPS, not ISO)
+  02849099999 | SALLA KK MYLLYTIE | code FI -> FINLAND
+  86943099999 | CACADOR | code BR -> BRAZIL
+  72557014943 | SIOUX CITY AIRPORT, IA | code US -> UNITED STATES
+  72340953869 | BLYTHEVILLE MUNICIPAL AIRPORT, AR | code US -> UNITED STATES
+  94150099999 | GOVE AIRPORT | code AS -> AUSTRALIA
+
+V7 country codes: the reference code of a station is the code of its earliest record
+  stations in the input: 12668
+  station/code pairs that differ from the reference code: 177 (see country_code_changes.csv)
+  stations first seen in 2024 (code not checkable against earlier years): 88 {(no code)=2, AG=3, AQ=1, AR=2, AS=1, AU=1, BL=1, BR=7, CM=2, CO=3, CU=2, DA=2, DR=1, ET=1, FI=3, FJ=2, FP=1, GA=1, IN=4, IR=2, IS=1, IT=1, JA=1, LY=1, MK=2, ML=2, MX=2, NC=1, NI=2, NZ=1, PK=7, PU=1, RS=4, SP=1, SW=1, TZ=1, US=13, VC=1, YM=3}

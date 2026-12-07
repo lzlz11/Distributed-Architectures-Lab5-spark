@@ -1,0 +1,3 @@
+Warmest year: 2024 (13.772 C, mean of 9105 stations valid in every year)
+Wettest country: GUINEA (13.8267 mm per reported station-day, n_days=1989)
+Highest gust: 198.5 km/h (107.2 kn) at SNYDER ROCKS (89807099999), ANTARCTICA, on 2022-09-29

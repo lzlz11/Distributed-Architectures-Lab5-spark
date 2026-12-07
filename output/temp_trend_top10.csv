@@ -1,0 +1,21 @@
+direction,rank,country_name,n_stations,trend_c_per_year
+warming,1,SYRIA,3,0.8958
+warming,2,BELARUS,15,0.8854
+warming,3,"KOREA, NORTH",27,0.8466
+warming,4,LITHUANIA,10,0.8102
+warming,5,UKRAINE,4,0.7957
+warming,6,MACEDONIA,15,0.7699
+warming,7,"KOREA, SOUTH",61,0.7543
+warming,8,CANADA,707,0.7499
+warming,9,LATVIA,25,0.7191
+warming,10,EGYPT,20,0.7113
+cooling,1,ANGOLA,4,-0.5105
+cooling,2,ANTARCTICA,34,-0.4332
+cooling,3,ICELAND,18,-0.3042
+cooling,4,FRANCE,160,-0.2769
+cooling,5,URUGUAY,8,-0.2681
+cooling,6,NEW ZEALAND,49,-0.2289
+cooling,7,NEW CALEDONIA,4,-0.2165
+cooling,8,KYRGYZSTAN,9,-0.1812
+cooling,9,TURKMENISTAN,23,-0.1093
+cooling,10,SPAIN,78,-0.1089

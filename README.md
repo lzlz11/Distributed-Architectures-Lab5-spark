@@ -110,6 +110,8 @@ and every job has a `setJobDescription` so it can be found in the Spark UI.
 
 ## Outputs (in the output directory)
 
+The files produced by the full run on 2022-2024 (Spark 4.3.0, local[*]) are in the output/ folder.
+
 | File | Columns |
 |---|---|
 | `cleaning_report.csv` | reason, count (accumulators of Task 1) |

@@ -1,0 +1,15 @@
+reason,count
+lines_read,12001654
+removed_header_lines,36789
+removed_malformed_lines,0
+removed_invalid_date,0
+records_kept,11964865
+kept_missing_country_code,38278
+kept_missing_latitude,37699
+field_missing_temp,0
+field_missing_max,8049
+field_missing_min,9474
+field_implausible_temp_value,0
+field_missing_prcp,4831921
+field_missing_gust,8768778
+field_invalid_frshtt,0
